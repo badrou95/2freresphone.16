@@ -17,6 +17,9 @@ let seedPromise: Promise<void> | null = null;
 let seeded = false;
 
 const IMG_ACCESSORIES = '/src/assets/images/cat_phone_accessories_1795096637386.jpg';
+const IMG_CASE_STUDIO = '/src/assets/images/real_phone_case_studio_1796241460116.jpg';
+const IMG_CHARGER_STUDIO = '/src/assets/images/real_fast_charger_studio_1796241464184.jpg';
+const IMG_GLASS_STUDIO = '/src/assets/images/real_tempered_glass_studio_1796241462678.jpg';
 const IMG_GAMING = '/src/assets/images/cat_gaming_console_1795096637263.jpg';
 const IMG_DIGITAL = '/src/assets/images/cat_digital_cards_1795096637686.jpg';
 const IMG_AUDIO_POWER = '/src/assets/images/prod_earbuds_powerbank_1795096637141.jpg';
@@ -668,7 +671,7 @@ export async function ensureDatabaseSeeded(): Promise<void> {
             stockQuantity: 28,
             lowStockThreshold: 10,
             isFeatured: true,
-            image: IMG_ACCESSORIES,
+            image: IMG_CASE_STUDIO,
           },
           {
             categorySlug: 'chargeurs',
@@ -687,7 +690,7 @@ export async function ensureDatabaseSeeded(): Promise<void> {
             stockQuantity: 19,
             lowStockThreshold: 8,
             isFeatured: true,
-            image: IMG_HERO,
+            image: IMG_CHARGER_STUDIO,
           },
           {
             categorySlug: 'ecouteurs-bluetooth',
@@ -744,7 +747,7 @@ export async function ensureDatabaseSeeded(): Promise<void> {
             stockQuantity: 45,
             lowStockThreshold: 15,
             isFeatured: false,
-            image: IMG_ACCESSORIES,
+            image: IMG_GLASS_STUDIO,
           },
           {
             categorySlug: 'jeux-playstation',
