@@ -145,7 +145,77 @@ export function AdminProducts({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
+  // 2FP AutoPhoto RefEngine state (1 or 2 photos maximum per product via Reference / Name)
+  const [autoPhotoMax, setAutoPhotoMax] = useState<1 | 2>(2);
+  const [autoPhotoRunning, setAutoPhotoRunning] = useState(false);
+  const [autoPhotoSingleId, setAutoPhotoSingleId] = useState<number | null>(null);
+
   const missingPhotoCount = products.filter((p) => !p.hasPhotos).length;
+  const onePhotoCount = products.filter((p) => (p.images?.length || 0) === 1).length;
+  const twoOrMorePhotosCount = products.filter((p) => (p.images?.length || 0) >= 2).length;
+
+  const handleBulkAutoGeneratePhotos = async (
+    mode: 'missing_only' | 'up_to_max' | 'selected_ids',
+    forceRegenerate = false,
+  ) => {
+    setAutoPhotoRunning(true);
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    try {
+      const res = await adminFetch<{
+        processedProductsCount: number;
+        addedPhotosCount: number;
+        maxPhotosPerProduct: 1 | 2;
+      }>('/api/admin/products/auto-generate-photos', {
+        method: 'POST',
+        body: JSON.stringify({
+          maxPhotos: autoPhotoMax,
+          mode,
+          productIds: mode === 'selected_ids' ? selectedIds : undefined,
+          forceRegenerate,
+        }),
+      });
+      setFeedbackSuccess(
+        `2FP AutoPhoto RefEngine : ${res.processedProductsCount} produit(s) du stock illustré(s) automatiquement via leurs références et noms (${res.addedPhotosCount} photo(s) ajoutée(s), max ${res.maxPhotosPerProduct} par produit). Vous pouvez modifier, remplacer ou supprimer n’importe quelle photo à tout moment.`,
+      );
+      onRefresh();
+    } catch (err: any) {
+      setFeedbackError(
+        err?.message || 'Erreur lors de la génération automatique des photos via références.',
+      );
+    } finally {
+      setAutoPhotoRunning(false);
+    }
+  };
+
+  const handleSingleAutoGeneratePhotos = async (product: any, forceRegenerate = false) => {
+    setAutoPhotoSingleId(product.id);
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    try {
+      const res = await adminFetch<{
+        processedProductsCount: number;
+        addedPhotosCount: number;
+        images: any[];
+      }>(`/api/admin/products/${product.id}/auto-generate-photos`, {
+        method: 'POST',
+        body: JSON.stringify({
+          maxPhotos: autoPhotoMax,
+          forceRegenerate,
+        }),
+      });
+      setFeedbackSuccess(
+        `Photos générées automatiquement via la référence « ${product.sku} » pour « ${product.name} » (${res.addedPhotosCount} photo(s) ajoutée(s)).`,
+      );
+      onRefresh();
+    } catch (err: any) {
+      setFeedbackError(
+        err?.message || 'Erreur lors de la génération automatique des photos pour ce produit.',
+      );
+    } finally {
+      setAutoPhotoSingleId(null);
+    }
+  };
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -757,6 +827,110 @@ export function AdminProducts({
 
       {subTab === 'products' ? (
         <>
+          {/* 2FP AutoPhoto RefEngine — Automatic Stock Photo Generation via Reference (SKU/Barcode) & Name */}
+          <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white border border-indigo-800/60 rounded-2xl p-4 sm:p-5 shadow-md space-y-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-indigo-500 text-white text-[11px] font-bold uppercase tracking-wider">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>2FP AutoPhoto RefEngine · Génération Automatique des Photos du Stock</span>
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold">
+                    1 à 2 photos max par produit · Modifiables à tout moment
+                  </span>
+                </div>
+                <h3 className="font-display font-bold text-sm sm:text-base text-white">
+                  Générez automatiquement les photos de votre stock via les Références (SKU / Code-barres) et Noms
+                </h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Dès que vous intégrez votre stock, <strong>2FP AutoPhoto RefEngine</strong> cherche les références disponibles et génère automatiquement <strong>1 ou 2 photos maximum</strong> par produit (Photo #1 Principale Studio Fond Blanc + Photo #2 Fiche Référence &amp; Détail). Si une photo ne vous convient pas plus tard, vous pouvez la supprimer ou la remplacer en 1 clic.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="inline-flex items-center bg-slate-800/90 border border-slate-700 rounded-xl p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setAutoPhotoMax(1)}
+                    className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors ${
+                      autoPhotoMax === 1
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    1 photo max
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAutoPhotoMax(2)}
+                    className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors ${
+                      autoPhotoMax === 2
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    2 photos max (Recommandé)
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={autoPhotoRunning}
+                  onClick={() => handleBulkAutoGeneratePhotos('missing_only', false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {autoPhotoRunning
+                      ? 'Génération en cours...'
+                      : `Auto-Générer les Photos Manquantes (${missingPhotoCount})`}
+                  </span>
+                </button>
+
+                {autoPhotoMax === 2 && (missingPhotoCount > 0 || onePhotoCount > 0) && (
+                  <button
+                    type="button"
+                    disabled={autoPhotoRunning}
+                    onClick={() => handleBulkAutoGeneratePhotos('up_to_max', false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                    title="Ajoute une 2e photo aux produits qui n'en ont qu'une seule et 2 photos à ceux qui n'en ont aucune"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Compléter tout le stock à 2 photos ({missingPhotoCount + onePhotoCount})</span>
+                  </button>
+                )}
+
+                {selectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={autoPhotoRunning}
+                    onClick={() => handleBulkAutoGeneratePhotos('selected_ids', true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Régénérer pour la sélection ({selectedIds.length})</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800/80 text-xs text-slate-300">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700">
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
+                <span>Sans photo : <strong>{missingPhotoCount}</strong> produit(s)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700">
+                <span className="w-2 h-2 rounded-full bg-blue-400" />
+                <span>Avec 1 photo : <strong>{onePhotoCount}</strong> produit(s)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span>Avec 2+ photos : <strong>{twoOrMorePhotosCount}</strong> produit(s)</span>
+              </span>
+            </div>
+          </div>
+
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 flex-1">
               <div className="relative min-w-[220px] flex-1 max-w-sm">
@@ -989,6 +1163,20 @@ export function AdminProducts({
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={autoPhotoSingleId === p.id}
+                            onClick={() =>
+                              handleSingleAutoGeneratePhotos(p, (p.images?.length || 0) >= autoPhotoMax)
+                            }
+                            title={`Auto-générer ${autoPhotoMax} photo(s) via la référence ${p.sku}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>
+                              {autoPhotoSingleId === p.id ? 'Auto...' : `Auto (${autoPhotoMax})`}
+                            </span>
+                          </button>
                           <label
                             title="Téléverser directement une photo depuis votre appareil"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer"
@@ -1876,6 +2064,39 @@ export function AdminProducts({
             </div>
 
             <div className="p-6 space-y-5">
+              {/* Quick Auto-Photo Generator via Product Reference & Name */}
+              <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-indigo-950 inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-700" />
+                    <span>2FP AutoPhoto RefEngine · Réf : {livePhotoProduct.sku}</span>
+                  </p>
+                  <p className="text-[11px] text-indigo-800">
+                    Génère automatiquement 1 ou 2 photos via la référence et le nom. Vous pourrez supprimer ou remplacer celle qui ne vous convient pas.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={autoPhotoSingleId === livePhotoProduct.id}
+                    onClick={() => handleSingleAutoGeneratePhotos(livePhotoProduct, false)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {autoPhotoSingleId === livePhotoProduct.id
+                      ? 'Génération...'
+                      : `Compléter (${autoPhotoMax} photos max)`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={autoPhotoSingleId === livePhotoProduct.id}
+                    onClick={() => handleSingleAutoGeneratePhotos(livePhotoProduct, true)}
+                    className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-800 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Régénérer ({autoPhotoMax} photos)
+                  </button>
+                </div>
+              </div>
+
               <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-6 cursor-pointer bg-slate-50 transition-colors">
                 <Upload className="w-6 h-6 text-blue-700 mb-2" />
                 <span className="text-sm font-semibold text-slate-900">
