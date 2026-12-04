@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Globe, Menu, Search, ShoppingBag, Truck, X } from 'lucide-react';
+import { Download, Globe, Menu, Search, ShoppingBag, Truck, X } from 'lucide-react';
 import { BrandLogo } from '../BrandLogo';
 import { useCart } from '../../context/CartContext';
 import {
   getActiveStoreCurrency,
   getActiveStoreLang,
   getSaasConfig,
-  setActiveStoreCurrency,
   setActiveStoreLang,
   StoreCurrency,
   StoreLang,
@@ -27,6 +26,8 @@ interface StoreHeaderProps {
   navigate: (to: string) => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
+  onInstallPwa?: () => void;
+  isPwaInstalled?: boolean;
 }
 
 export function StoreHeader({
@@ -35,10 +36,12 @@ export function StoreHeader({
   navigate,
   searchQuery = '',
   onSearchChange,
+  onInstallPwa,
+  isPwaInstalled = false,
 }: StoreHeaderProps) {
   const { totalItems, setIsOpen } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [currency, setCurrency] = useState<StoreCurrency>(() => getActiveStoreCurrency());
+  const [, setCurrency] = useState<StoreCurrency>(() => getActiveStoreCurrency());
   const [lang, setLang] = useState<StoreLang>(() => getActiveStoreLang());
   const [saasConfig, setSaasConfig] = useState(() => getSaasConfig());
   const [localQuery, setLocalQuery] = useState<string>(
@@ -223,8 +226,20 @@ export function StoreHeader({
           </div>
         </div>
 
-        {/* Zone 3: Single primary action (Cart) + Mobile menu toggle */}
+        {/* Zone 3: PWA Install + Single primary action (Cart) + Mobile menu toggle */}
         <div className="flex items-center gap-2 shrink-0">
+          {!isPwaInstalled && onInstallPwa && (
+            <button
+              type="button"
+              onClick={onInstallPwa}
+              title="Installer l'application 2Frères Phone sur votre appareil"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isAr ? 'تثبيت التطبيق' : 'Installer l’Appli'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setIsOpen(true)}
@@ -307,6 +322,19 @@ export function StoreHeader({
           >
             {isAr ? 'الاشتراكات الرقمية' : 'Abonnements numériques'}
           </a>
+          {!isPwaInstalled && onInstallPwa && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onInstallPwa();
+              }}
+              className="mt-1 inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-blue-700 text-white text-sm font-bold"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isAr ? 'تثبيت التطبيق على الهاتف' : 'Installer l’application mobile'}</span>
+            </button>
+          )}
         </nav>
       )}
     </header>

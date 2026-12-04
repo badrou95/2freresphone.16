@@ -1,3 +1,115 @@
+export interface HomeVisualsSettings {
+  heroImageUrl: string | null;
+  catAccessoriesImageUrl: string | null;
+  catGamingImageUrl: string | null;
+  catDigitalImageUrl: string | null;
+}
+
+export type HomeThemePreset =
+  | 'editorial'
+  | 'cyber_dark'
+  | 'vitrine_centree'
+  | 'bento_moderne'
+  | 'catalogue_express'
+  | 'minimal_luxe';
+
+export type StoreAccentColor =
+  | 'blue'
+  | 'emerald'
+  | 'red'
+  | 'orange'
+  | 'violet'
+  | 'amber'
+  | 'rose'
+  | 'slate';
+
+export type StoreSurfaceMode = 'light' | 'warm' | 'graphite' | 'dark';
+
+export type HomeSectionId =
+  | 'promo_bar'
+  | 'hero'
+  | 'collections'
+  | 'featured_strip'
+  | 'catalog_grid'
+  | 'trust_banner';
+
+export interface StoreThemeConfig {
+  homeTheme: HomeThemePreset;
+  accentColor: StoreAccentColor;
+  surfaceMode: StoreSurfaceMode;
+  buttonRadius: 'rounded' | 'pill' | 'sharp';
+  sectionOrder: HomeSectionId[];
+  enabledSections: Record<HomeSectionId, boolean>;
+  promoBarText: string;
+  heroBadge: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  heroCtaLabel: string;
+  heroShowSearch: boolean;
+  collectionsTitle: string;
+  collectionsSubtitle: string;
+  catAccessoriesTitle: string;
+  catAccessoriesDesc: string;
+  catGamingTitle: string;
+  catGamingDesc: string;
+  catDigitalTitle: string;
+  catDigitalDesc: string;
+  featuredStripTitle: string;
+  catalogTitle: string;
+  catalogSubtitle: string;
+  catalogColumns: 3 | 4;
+  defaultPageSize: 6 | 8 | 9 | 12;
+  trustBannerTitle: string;
+}
+
+export const DEFAULT_STORE_THEME_CONFIG: StoreThemeConfig = {
+  homeTheme: 'editorial',
+  accentColor: 'blue',
+  surfaceMode: 'light',
+  buttonRadius: 'rounded',
+  sectionOrder: [
+    'promo_bar',
+    'hero',
+    'collections',
+    'featured_strip',
+    'catalog_grid',
+    'trust_banner',
+  ],
+  enabledSections: {
+    promo_bar: true,
+    hero: true,
+    collections: true,
+    featured_strip: true,
+    catalog_grid: true,
+    trust_banner: true,
+  },
+  promoBarText:
+    'Livraison Express 58 Wilayas · Paiement 100% à la livraison (DZD) après vérification du colis',
+  heroBadge: 'Boutique officielle en Algérie · Paiement à la livraison (DZD)',
+  heroTitle: 'Accessoires mobile, gaming et abonnements livrés partout en Algérie.',
+  heroSubtitle:
+    'Commandez en quelques secondes sans créer de compte, avec livraison à domicile ou en STOP DESK dans les 58 wilayas.',
+  heroCtaLabel: 'Explorer le catalogue',
+  heroShowSearch: true,
+  collectionsTitle: 'Nos rayons',
+  collectionsSubtitle: 'Trois pôles spécialisés gérés directement en stock par 2Frères Phone.',
+  catAccessoriesTitle: 'Accessoires téléphoniques',
+  catAccessoriesDesc:
+    'Coques, verres trempés, chargeurs rapides GaN, câbles, écouteurs Bluetooth et batteries externes.',
+  catGamingTitle: 'Jeux vidéo & Gaming',
+  catGamingDesc:
+    'Jeux Xbox & PlayStation, comptes vérifiés, abonnements gaming et cartes cadeaux.',
+  catDigitalTitle: 'Abonnements numériques',
+  catDigitalDesc:
+    'Netflix 4K, Snapchat+ et services numériques activés après validation de votre commande.',
+  featuredStripTitle: 'Sélection Vedette & Meilleures Ventes',
+  catalogTitle: 'Sélection & Catalogue',
+  catalogSubtitle: 'Prix transparents en Dinars algériens (DZD) · Livraison rapide 58 Wilayas.',
+  catalogColumns: 3,
+  defaultPageSize: 6,
+  trustBannerTitle: 'Pourquoi commander chez 2Frères Phone Algérie ?',
+};
+
 export interface StoreSettings {
   storeName: string;
   tagline: string;
@@ -10,6 +122,8 @@ export interface StoreSettings {
   storeAddress: string;
   codEnabled: boolean;
   digitalOrderNote: string;
+  homeVisuals?: HomeVisualsSettings;
+  themeConfig?: StoreThemeConfig;
 }
 
 export interface Category {

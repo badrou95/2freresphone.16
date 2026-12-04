@@ -108,12 +108,74 @@ export function createApp() {
     }
   });
 
+  const HOME_VISUAL_KINDS = [
+    'home_hero',
+    'home_cat_accessories',
+    'home_cat_gaming',
+    'home_cat_digital',
+  ] as const;
+
+  async function getHomeVisualsFromMediaAssets() {
+    const rows = await db
+      .select({
+        id: mediaAssets.id,
+        kind: mediaAssets.kind,
+        mimeType: mediaAssets.mimeType,
+        dataBase64: mediaAssets.dataBase64,
+      })
+      .from(mediaAssets)
+      .where(inArray(mediaAssets.kind, [...HOME_VISUAL_KINDS]))
+      .orderBy(desc(mediaAssets.id));
+
+    const resolveSlot = (slotKind: string): string | null => {
+      const found = rows.find((r) => r.kind === slotKind);
+      if (!found) return null;
+      if (found.mimeType === 'text/uri-list') {
+        return Buffer.from(found.dataBase64, 'base64').toString('utf8').trim() || null;
+      }
+      return `/api/media/${found.id}`;
+    };
+
+    return {
+      heroImageUrl: resolveSlot('home_hero'),
+      catAccessoriesImageUrl: resolveSlot('home_cat_accessories'),
+      catGamingImageUrl: resolveSlot('home_cat_gaming'),
+      catDigitalImageUrl: resolveSlot('home_cat_digital'),
+    };
+  }
+
+  const STORE_THEME_CONFIG_KIND = 'store_theme_config';
+
+  async function getStoreThemeConfigFromMediaAssets() {
+    const [row] = await db
+      .select({
+        dataBase64: mediaAssets.dataBase64,
+      })
+      .from(mediaAssets)
+      .where(eq(mediaAssets.kind, STORE_THEME_CONFIG_KIND))
+      .orderBy(desc(mediaAssets.id))
+      .limit(1);
+
+    if (!row) return null;
+    try {
+      const jsonStr = Buffer.from(row.dataBase64, 'base64').toString('utf8');
+      const parsed = JSON.parse(jsonStr);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // PUBLIC STOREFRONT ENDPOINTS
   // ---------------------------------------------------------------------------
   app.get('/api/store/bootstrap', async (_req, res) => {
     try {
       const [settingsRow] = await db.select().from(storeSettings).limit(1);
+      const [homeVisuals, themeConfig] = await Promise.all([
+        getHomeVisualsFromMediaAssets(),
+        getStoreThemeConfigFromMediaAssets(),
+      ]);
       const activeCategories = await db
         .select()
         .from(categories)
@@ -149,6 +211,8 @@ export function createApp() {
             storeAddress: settingsRow.storeAddress,
             codEnabled: settingsRow.codEnabled,
             digitalOrderNote: settingsRow.digitalOrderNote,
+            homeVisuals,
+            themeConfig,
           }
         : null;
 
@@ -2528,6 +2592,10 @@ ${itemsXml}
       const kind = String(req.body.kind || 'product');
       const productId = req.body.productId ? Number(req.body.productId) : null;
 
+      if ((HOME_VISUAL_KINDS as readonly string[]).includes(kind)) {
+        await db.delete(mediaAssets).where(eq(mediaAssets.kind, kind));
+      }
+
       const [asset] = await db
         .insert(mediaAssets)
         .values({
@@ -2550,6 +2618,11 @@ ${itemsXml}
             .where(eq(storeSettings.id, settings.id));
         }
         return res.status(201).json({ url, assetId: asset.id, kind: 'logo' });
+      }
+
+      if ((HOME_VISUAL_KINDS as readonly string[]).includes(kind)) {
+        const homeVisuals = await getHomeVisualsFromMediaAssets();
+        return res.status(201).json({ url, assetId: asset.id, kind, homeVisuals });
       }
 
       if (productId && Number.isInteger(productId)) {
@@ -4394,16 +4467,77 @@ ${itemsXml}
     }
   });
 
-  // 14. General Settings (Platform Logo, Global Low Stock Threshold, Admin Email, WhatsApp)
+  // 14. General Settings (Platform Logo, Homepage Visuals, Store Theme Config, Global Low Stock Threshold, Admin Email, WhatsApp)
   app.get('/api/admin/settings', requireAdmin, async (_req, res) => {
     try {
       const [settings] = await db.select().from(storeSettings).limit(1);
+      const [homeVisuals, themeConfig] = await Promise.all([
+        getHomeVisualsFromMediaAssets(),
+        getStoreThemeConfigFromMediaAssets(),
+      ]);
       const emailProviderConfigured = Boolean(
         process.env.RESEND_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
       );
-      return res.json({ settings, emailProviderConfigured });
+      return res.json({
+        settings: settings ? { ...settings, homeVisuals, themeConfig } : null,
+        emailProviderConfigured,
+      });
     } catch (error) {
       return res.status(500).json({ error: 'Erreur chargement paramètres.' });
+    }
+  });
+
+  app.post('/api/admin/store-theme', requireAdmin, async (req, res) => {
+    try {
+      const { themeConfig } = req.body || {};
+      await db.delete(mediaAssets).where(eq(mediaAssets.kind, STORE_THEME_CONFIG_KIND));
+
+      if (themeConfig && typeof themeConfig === 'object') {
+        const buf = Buffer.from(JSON.stringify(themeConfig), 'utf8');
+        await db.insert(mediaAssets).values({
+          filename: 'store_theme_config.json',
+          mimeType: 'application/json',
+          dataBase64: buf.toString('base64'),
+          sizeBytes: buf.length,
+          kind: STORE_THEME_CONFIG_KIND,
+        });
+      }
+
+      const savedThemeConfig = await getStoreThemeConfigFromMediaAssets();
+      return res.json({ themeConfig: savedThemeConfig });
+    } catch (error) {
+      console.error('Save store theme error:', error);
+      return res.status(500).json({ error: 'Erreur lors de la sauvegarde du thème de la boutique.' });
+    }
+  });
+
+  app.post('/api/admin/home-visuals', requireAdmin, async (req, res) => {
+    try {
+      const { kind, url } = req.body || {};
+      const slotKind = String(kind || '').trim();
+      if (!(HOME_VISUAL_KINDS as readonly string[]).includes(slotKind)) {
+        return res.status(400).json({ error: 'Emplacement visuel accueil invalide.' });
+      }
+
+      await db.delete(mediaAssets).where(eq(mediaAssets.kind, slotKind));
+
+      const cleanUrl = url ? String(url).trim() : '';
+      if (cleanUrl) {
+        const buf = Buffer.from(cleanUrl, 'utf8');
+        await db.insert(mediaAssets).values({
+          filename: `${slotKind}_url.txt`,
+          mimeType: 'text/uri-list',
+          dataBase64: buf.toString('base64'),
+          sizeBytes: buf.length,
+          kind: slotKind,
+        });
+      }
+
+      const homeVisuals = await getHomeVisualsFromMediaAssets();
+      return res.json({ homeVisuals });
+    } catch (error) {
+      console.error('Update home visuals error:', error);
+      return res.status(500).json({ error: 'Erreur lors de la mise à jour des photos d’accueil.' });
     }
   });
 

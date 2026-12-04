@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "2Frères Phone — Boutique Officielle Algérie",
+  "short_name": "2FrèresPhone",
+  "description": "Accessoires téléphoniques, Gaming & Abonnements numériques en Algérie. Livraison 58 wilayas, paiement à la livraison (DZD).",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#1d4ed8",
+  "background_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

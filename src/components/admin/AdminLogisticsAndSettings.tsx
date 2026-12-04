@@ -1,14 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  Eye,
+  EyeOff,
   Globe,
   Image as ImageIcon,
   Info,
+  LayoutGrid,
   Mail,
+  Palette,
   Pencil,
   Plus,
   Power,
   PowerOff,
+  RotateCcw,
   Save,
   Search,
   ShieldCheck,
@@ -26,7 +33,14 @@ import {
   getSaasConfig,
   saveSaasConfig,
 } from '../../shared/domain';
+import { DEFAULT_STORE_THEME_CONFIG, HomeSectionId, StoreThemeConfig } from '../../types';
 import { BrandLogo } from '../BrandLogo';
+import {
+  HOME_THEME_PRESETS,
+  mergeStoreThemeConfig,
+  STORE_ACCENT_COLORS,
+  STORE_SURFACE_MODES,
+} from '../store/StoreHome';
 
 // ---------------------------------------------------------------------------
 // 8 & 9. CARRIERS + 58-WILAYA SHIPPING RATES
@@ -1034,6 +1048,10 @@ export function AdminSettings({
   onRefresh: () => void;
 }) {
   const [form, setForm] = useState<any>(settings || {});
+  const [themeDraft, setThemeDraft] = useState<StoreThemeConfig>(() =>
+    mergeStoreThemeConfig(settings?.themeConfig),
+  );
+  const [savingTheme, setSavingTheme] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
@@ -1053,7 +1071,10 @@ export function AdminSettings({
   }, []);
 
   React.useEffect(() => {
-    if (settings) setForm(settings);
+    if (settings) {
+      setForm(settings);
+      setThemeDraft(mergeStoreThemeConfig(settings.themeConfig));
+    }
   }, [settings]);
 
   React.useEffect(() => {
@@ -1169,6 +1190,189 @@ export function AdminSettings({
     }
   };
 
+  const [uploadingHomeSlot, setUploadingHomeSlot] = useState<string | null>(null);
+
+  const handleUploadHomeVisual = async (
+    slotKind: 'home_hero' | 'home_cat_accessories' | 'home_cat_gaming' | 'home_cat_digital',
+    file: File | undefined,
+  ) => {
+    if (!file) return;
+    setUploadingHomeSlot(slotKind);
+    setFeedback(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('kind', slotKind);
+      const res = await adminFetch<{ url: string; homeVisuals?: any }>('/api/admin/media/upload', {
+        method: 'POST',
+        body: fd,
+      });
+      if (res.homeVisuals) {
+        setForm((prev: any) => ({ ...prev, homeVisuals: res.homeVisuals }));
+      }
+      setFeedback({
+        type: 'ok',
+        msg: 'Photo de la page d’accueil téléversée et mise à jour en direct.',
+      });
+      onRefresh();
+    } catch (err: any) {
+      setFeedback({ type: 'err', msg: err.message || 'Erreur lors du téléversement de la photo.' });
+    } finally {
+      setUploadingHomeSlot(null);
+    }
+  };
+
+  const handleSetHomeVisualUrl = async (
+    slotKind: 'home_hero' | 'home_cat_accessories' | 'home_cat_gaming' | 'home_cat_digital',
+    url: string | null,
+  ) => {
+    setUploadingHomeSlot(slotKind);
+    setFeedback(null);
+    try {
+      const res = await adminFetch<{ homeVisuals: any }>('/api/admin/home-visuals', {
+        method: 'POST',
+        body: JSON.stringify({ kind: slotKind, url }),
+      });
+      setForm((prev: any) => ({ ...prev, homeVisuals: res.homeVisuals }));
+      setFeedback({
+        type: 'ok',
+        msg: url
+          ? 'Photo de la page d’accueil mise à jour.'
+          : 'Photo de la page d’accueil réinitialisée par défaut.',
+      });
+      onRefresh();
+    } catch (err: any) {
+      setFeedback({ type: 'err', msg: err.message || 'Erreur lors de la mise à jour.' });
+    } finally {
+      setUploadingHomeSlot(null);
+    }
+  };
+
+  const homeVisualSlots: {
+    kind: 'home_hero' | 'home_cat_accessories' | 'home_cat_gaming' | 'home_cat_digital';
+    label: string;
+    subtitle: string;
+    currentUrl: string | null;
+    defaultUrl: string;
+  }[] = [
+    {
+      kind: 'home_hero',
+      label: '1. Bannière Principale (Hero Accueil)',
+      subtitle: 'Grande photo affichée à droite du titre principal en haut de la page d’accueil',
+      currentUrl: form.homeVisuals?.heroImageUrl || null,
+      defaultUrl: '/src/assets/images/hero_2freres_tech_1795096637447.jpg',
+    },
+    {
+      kind: 'home_cat_accessories',
+      label: '2. Rayon : Accessoires téléphoniques',
+      subtitle: 'Carte n°1 de la section « Nos rayons » (Coques, chargeurs, écouteurs...)',
+      currentUrl: form.homeVisuals?.catAccessoriesImageUrl || null,
+      defaultUrl: '/src/assets/images/cat_phone_accessories_1795096637386.jpg',
+    },
+    {
+      kind: 'home_cat_gaming',
+      label: '3. Rayon : Jeux vidéo & Gaming',
+      subtitle: 'Carte n°2 de la section « Nos rayons » (PlayStation, Xbox, manettes...)',
+      currentUrl: form.homeVisuals?.catGamingImageUrl || null,
+      defaultUrl: '/src/assets/images/cat_gaming_console_1795096637263.jpg',
+    },
+    {
+      kind: 'home_cat_digital',
+      label: '4. Rayon : Abonnements numériques',
+      subtitle: 'Carte n°3 de la section « Nos rayons » (Netflix 4K, Snapchat+, cartes...)',
+      currentUrl: form.homeVisuals?.catDigitalImageUrl || null,
+      defaultUrl: '/src/assets/images/cat_digital_cards_1795096637686.jpg',
+    },
+  ];
+
+  const studioPresetOptions = [
+    { label: 'Pack High-Tech & Manette (Défaut Hero)', url: '/src/assets/images/hero_2freres_tech_1795096637447.jpg' },
+    { label: 'Accessoires Téléphonie (Défaut Rayon 1)', url: '/src/assets/images/cat_phone_accessories_1795096637386.jpg' },
+    { label: 'Gaming & Manettes Console (Défaut Rayon 2)', url: '/src/assets/images/cat_gaming_console_1795096637263.jpg' },
+    { label: 'Cartes & Abonnements Numériques (Défaut Rayon 3)', url: '/src/assets/images/cat_digital_cards_1795096637686.jpg' },
+    { label: 'Coques MagSafe & Silicone Studio', url: '/src/assets/images/real_phone_case_studio_1796241460116.jpg' },
+    { label: 'Verre Trempé 9H Studio', url: '/src/assets/images/real_tempered_glass_studio_1796241462678.jpg' },
+    { label: 'Chargeur Rapide USB-C PD Studio', url: '/src/assets/images/real_fast_charger_studio_1796241464184.jpg' },
+    { label: 'Câble USB-C Tressé Studio', url: '/src/assets/images/real_usbc_cable_studio_1796241464157.jpg' },
+    { label: 'Écouteurs Bluetooth & PowerBank Studio', url: '/src/assets/images/prod_earbuds_powerbank_1795096637141.jpg' },
+    { label: 'Écouteurs Filaires Studio', url: '/src/assets/images/real_wired_earphones_studio_1796241464427.jpg' },
+    { label: 'Support Smartphone Magnétique Studio', url: '/src/assets/images/real_phone_holder_watch_studio_1796241465850.jpg' },
+  ];
+
+  const handleSaveThemeConfig = async (customNext?: StoreThemeConfig) => {
+    const payload = customNext || themeDraft;
+    setSavingTheme(true);
+    setFeedback(null);
+    try {
+      const res = await adminFetch<{ themeConfig: StoreThemeConfig }>('/api/admin/store-theme', {
+        method: 'POST',
+        body: JSON.stringify({ themeConfig: payload }),
+      });
+      const merged = mergeStoreThemeConfig(res.themeConfig || payload);
+      setThemeDraft(merged);
+      setForm((prev: any) => ({ ...prev, themeConfig: merged }));
+      setFeedback({
+        type: 'ok',
+        msg: 'Thème de la page d’accueil, couleurs globales et ordre des étages enregistrés avec succès.',
+      });
+      onRefresh();
+    } catch (err: any) {
+      setFeedback({
+        type: 'err',
+        msg: err?.message || 'Erreur lors de la sauvegarde du thème de la boutique.',
+      });
+    } finally {
+      setSavingTheme(false);
+    }
+  };
+
+  const handleMoveSection = (index: number, direction: -1 | 1) => {
+    const order = [...themeDraft.sectionOrder];
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= order.length) return;
+    const temp = order[index];
+    order[index] = order[targetIdx];
+    order[targetIdx] = temp;
+    setThemeDraft((prev) => ({ ...prev, sectionOrder: order }));
+  };
+
+  const handleToggleSection = (sectionId: HomeSectionId) => {
+    setThemeDraft((prev) => ({
+      ...prev,
+      enabledSections: {
+        ...prev.enabledSections,
+        [sectionId]: prev.enabledSections[sectionId] === false,
+      },
+    }));
+  };
+
+  const sectionMetaLabels: Record<HomeSectionId, { title: string; subtitle: string }> = {
+    promo_bar: {
+      title: 'Bandeau d’annonce supérieur (Livraison 58 Wilayas & Offres)',
+      subtitle: 'Barre colorée tout en haut de la page d’accueil',
+    },
+    hero: {
+      title: 'Bannière Principale (Hero Accueil)',
+      subtitle: 'Grand bloc de présentation avec titre, recherche et photo principale',
+    },
+    collections: {
+      title: 'Nos 3 Rayons (Accessoires, Gaming, Abonnements)',
+      subtitle: 'Les 3 grandes cartes visuelles des pôles de la boutique',
+    },
+    featured_strip: {
+      title: 'Sélection Vedette & Meilleures Ventes',
+      subtitle: 'Mise en avant directe des produits vedettes en haut du catalogue',
+    },
+    catalog_grid: {
+      title: 'Grille Catalogue Complète Paginée',
+      subtitle: 'Tous les produits de la boutique avec pagination par page',
+    },
+    trust_banner: {
+      title: 'Bloc Garanties Paiement à la livraison (COD) & Contact WhatsApp',
+      subtitle: 'Cartes de réassurance client et bouton WhatsApp en bas de page',
+    },
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -1262,6 +1466,583 @@ export function AdminSettings({
               Aperçu back-office (fond sombre)
             </p>
             <BrandLogo logoUrl={form.logoUrl} storeName={form.storeName || '2Frères Phone'} variant="dark" size="lg" />
+          </div>
+        </div>
+      </div>
+
+      {/* HOMEPAGE PHOTOS CUSTOMIZER (HERO + 3 RAYONS) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div>
+          <div className="flex items-center gap-2">
+            <ImageIcon className="w-5 h-5 text-blue-700" />
+            <h3 className="font-display font-bold text-base text-slate-900">
+              Photos de la page d’accueil (Bannière principale &amp; 3 Rayons)
+            </h3>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            Remplacez facilement la grande photo de bannière d’accueil ainsi que les 3 photos des rayons (
+            <strong>Accessoires téléphoniques</strong>, <strong>Jeux vidéo &amp; Gaming</strong>,{' '}
+            <strong>Abonnements numériques</strong>) en téléversant vos propres photos depuis votre PC ou téléphone.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {homeVisualSlots.map((slot) => {
+            const displayUrl = slot.currentUrl || slot.defaultUrl;
+            const isUploading = uploadingHomeSlot === slot.kind;
+            return (
+              <div
+                key={slot.kind}
+                className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col"
+              >
+                <div className="aspect-[16/10] bg-slate-200 relative overflow-hidden">
+                  <img
+                    src={displayUrl}
+                    alt={slot.label}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                  <span
+                    className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow ${
+                      slot.currentUrl
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-900/80 text-white'
+                    }`}
+                  >
+                    {slot.currentUrl ? 'Photo personnalisée' : 'Photo par défaut'}
+                  </span>
+                </div>
+                <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                  <div>
+                    <p className="font-display font-bold text-xs text-slate-900">{slot.label}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{slot.subtitle}</p>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{isUploading ? 'Téléversement...' : 'Téléverser une photo'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={uploadingHomeSlot !== null}
+                          className="hidden"
+                          onChange={(e) => {
+                            handleUploadHomeVisual(slot.kind, e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {slot.currentUrl && (
+                        <button
+                          type="button"
+                          disabled={uploadingHomeSlot !== null}
+                          onClick={() => handleSetHomeVisualUrl(slot.kind, null)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-red-50 hover:text-red-600 text-xs font-semibold text-slate-600"
+                        >
+                          Réinitialiser
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                        Ou choisir une photo studio 2FP :
+                      </label>
+                      <select
+                        value={displayUrl}
+                        disabled={uploadingHomeSlot !== null}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          handleSetHomeVisualUrl(
+                            slot.kind,
+                            nextVal === slot.defaultUrl ? null : nextVal,
+                          );
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-800"
+                      >
+                        {studioPresetOptions.map((opt) => (
+                          <option key={opt.url} value={opt.url}>
+                            {opt.label}
+                          </option>
+                        ))}
+                        {slot.currentUrl &&
+                          !studioPresetOptions.some((o) => o.url === slot.currentUrl) && (
+                            <option value={slot.currentUrl}>Photo personnalisée actuelle</option>
+                          )}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 2FP THEMESTUDIO & PAGEBUILDER: HOMEPAGE THEMES, GLOBAL COLORS, SECTIONS ORDER ("ÉTAGES") & TEXTS */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Palette className="w-5 h-5 text-blue-700" />
+              <h3 className="font-display font-bold text-base text-slate-900">
+                2FP ThemeStudio &amp; PageBuilder — Thèmes d’Accueil, Couleurs Globales &amp; Étages du Site
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Personnalisez le thème de la page d’accueil, la couleur globale de toute l’interface client, le mode de fond, l’ordre d’affichage des étages (sections) ainsi que tous les textes d’accueil.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={savingTheme}
+              onClick={() => handleSaveThemeConfig(DEFAULT_STORE_THEME_CONFIG)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Réinitialiser par défaut</span>
+            </button>
+            <button
+              type="button"
+              disabled={savingTheme}
+              onClick={() => handleSaveThemeConfig()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-sm"
+            >
+              <Save className="w-4 h-4" />
+              <span>{savingTheme ? 'Enregistrement...' : 'Enregistrer le thème & les étages'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 1. 6 Homepage Themes Selector */}
+        <div className="space-y-3">
+          <h4 className="font-display font-bold text-sm text-slate-900">
+            1. Thème de la Page d’Accueil (6 mises en page au choix)
+          </h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {HOME_THEME_PRESETS.map((preset) => {
+              const active = themeDraft.homeTheme === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setThemeDraft((prev) => ({ ...prev, homeTheme: preset.id }))}
+                  className={`text-left p-3.5 rounded-xl border transition-all ${
+                    active
+                      ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-600/20'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display font-bold text-xs text-slate-900">
+                      {preset.label}
+                    </span>
+                    {active && (
+                      <span className="px-2 py-0.5 rounded-full bg-blue-700 text-white text-[10px] font-bold">
+                        Actif
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{preset.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2. Global Storefront Accent Color Palettes */}
+        <div className="space-y-3 pt-2 border-t border-slate-100">
+          <h4 className="font-display font-bold text-sm text-slate-900">
+            2. Couleur Principale Globale de l’Interface Client (8 palettes)
+          </h4>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {STORE_ACCENT_COLORS.map((c) => {
+              const active = themeDraft.accentColor === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setThemeDraft((prev) => ({ ...prev, accentColor: c.id }))}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
+                    active
+                      ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                      : 'border-slate-200 hover:border-slate-300 bg-white text-slate-800'
+                  }`}
+                >
+                  <span
+                    className="w-5 h-5 rounded-full shrink-0 border border-white/40 shadow-sm"
+                    style={{ backgroundColor: c.hex }}
+                  />
+                  <span className="text-xs font-bold truncate">{c.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 3. Global Surface Mode, Button Radius & Catalog Grid Layout */}
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Fond de l’interface client
+            </label>
+            <select
+              value={themeDraft.surfaceMode}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({
+                  ...prev,
+                  surfaceMode: e.target.value as StoreThemeConfig['surfaceMode'],
+                }))
+              }
+              className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white"
+            >
+              {STORE_SURFACE_MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Style des boutons &amp; cartes
+            </label>
+            <select
+              value={themeDraft.buttonRadius}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({
+                  ...prev,
+                  buttonRadius: e.target.value as StoreThemeConfig['buttonRadius'],
+                }))
+              }
+              className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white"
+            >
+              <option value="rounded">Arrondi Moderne (Standard)</option>
+              <option value="pill">Capsule / Sport (Arrondi complet)</option>
+              <option value="sharp">Carré &amp; Technique</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Colonnes grille produits (PC)
+            </label>
+            <select
+              value={themeDraft.catalogColumns}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({
+                  ...prev,
+                  catalogColumns: Number(e.target.value) === 4 ? 4 : 3,
+                }))
+              }
+              className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white"
+            >
+              <option value={3}>3 produits par ligne (Grandes cartes)</option>
+              <option value={4}>4 produits par ligne (Catalogue dense)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Produits par page (Accueil)
+            </label>
+            <select
+              value={themeDraft.defaultPageSize}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({
+                  ...prev,
+                  defaultPageSize: Number(e.target.value) as 6 | 8 | 9 | 12,
+                }))
+              }
+              className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white"
+            >
+              <option value={6}>6 produits par page</option>
+              <option value={8}>8 produits par page</option>
+              <option value={9}>9 produits par page</option>
+              <option value={12}>12 produits par page</option>
+            </select>
+          </div>
+        </div>
+
+        {/* 4. Homepage Sections Order & Visibility ("Modifier l'étage de la page du site") */}
+        <div className="space-y-3 pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="font-display font-bold text-sm text-slate-900 flex items-center gap-2">
+                <LayoutGrid className="w-4 h-4 text-blue-700" />
+                <span>3. Étages de la Page d’Accueil (Ordre d’affichage &amp; Visibilité)</span>
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Utilisez les flèches <strong>Monter (↑)</strong> et <strong>Descendre (↓)</strong> pour changer l’ordre des étages de votre page d’accueil, ou masquez un étage en un clic.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {themeDraft.sectionOrder.map((secId, idx) => {
+              const meta = sectionMetaLabels[secId] || { title: secId, subtitle: '' };
+              const enabled = themeDraft.enabledSections[secId] !== false;
+              return (
+                <div
+                  key={secId}
+                  className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    enabled
+                      ? 'bg-slate-50 border-slate-200'
+                      : 'bg-slate-100/60 border-slate-200 opacity-60'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-6 h-6 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{meta.title}</p>
+                      <p className="text-[11px] text-slate-500">{meta.subtitle}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveSection(idx, -1)}
+                      title="Monter cet étage"
+                      className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5 text-slate-700" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === themeDraft.sectionOrder.length - 1}
+                      onClick={() => handleMoveSection(idx, 1)}
+                      title="Descendre cet étage"
+                      className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5 text-slate-700" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSection(secId)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
+                        enabled
+                          ? 'bg-emerald-100 text-emerald-900 hover:bg-emerald-200'
+                          : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                      }`}
+                    >
+                      {enabled ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Affiché</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>Masqué</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 5. Customizable Texts for Homepage Sections */}
+        <div className="space-y-4 pt-2 border-t border-slate-100">
+          <h4 className="font-display font-bold text-sm text-slate-900">
+            4. Textes personnalisés de la Page d’Accueil (Bannière, Rayons &amp; Catalogue)
+          </h4>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Texte du Bandeau d’annonce supérieur
+            </label>
+            <input
+              value={themeDraft.promoBarText}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({ ...prev, promoBarText: e.target.value }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Surtitre Bannière Hero
+              </label>
+              <input
+                value={themeDraft.heroBadge}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, heroBadge: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Texte du bouton Bannière Hero
+              </label>
+              <input
+                value={themeDraft.heroCtaLabel}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, heroCtaLabel: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Grand Titre Principal (Hero Accueil)
+            </label>
+            <input
+              value={themeDraft.heroTitle}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({ ...prev, heroTitle: e.target.value }))
+              }
+              className="w-full px-3 py-2 text-sm font-semibold rounded-lg border border-slate-300"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Sous-titre de la Bannière Principale
+            </label>
+            <textarea
+              rows={2}
+              value={themeDraft.heroSubtitle}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({ ...prev, heroSubtitle: e.target.value }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <label className="block text-[11px] font-bold text-slate-700">
+                Rayon 1 — Titre &amp; Description
+              </label>
+              <input
+                value={themeDraft.catAccessoriesTitle}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, catAccessoriesTitle: e.target.value }))
+                }
+                className="w-full px-2.5 py-1.5 text-xs font-semibold rounded border border-slate-300 bg-white"
+              />
+              <textarea
+                rows={2}
+                value={themeDraft.catAccessoriesDesc}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, catAccessoriesDesc: e.target.value }))
+                }
+                className="w-full px-2.5 py-1.5 text-[11px] rounded border border-slate-300 bg-white"
+              />
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <label className="block text-[11px] font-bold text-slate-700">
+                Rayon 2 — Titre &amp; Description
+              </label>
+              <input
+                value={themeDraft.catGamingTitle}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, catGamingTitle: e.target.value }))
+                }
+                className="w-full px-2.5 py-1.5 text-xs font-semibold rounded border border-slate-300 bg-white"
+              />
+              <textarea
+                rows={2}
+                value={themeDraft.catGamingDesc}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, catGamingDesc: e.target.value }))
+                }
+                className="w-full px-2.5 py-1.5 text-[11px] rounded border border-slate-300 bg-white"
+              />
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <label className="block text-[11px] font-bold text-slate-700">
+                Rayon 3 — Titre &amp; Description
+              </label>
+              <input
+                value={themeDraft.catDigitalTitle}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, catDigitalTitle: e.target.value }))
+                }
+                className="w-full px-2.5 py-1.5 text-xs font-semibold rounded border border-slate-300 bg-white"
+              />
+              <textarea
+                rows={2}
+                value={themeDraft.catDigitalDesc}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, catDigitalDesc: e.target.value }))
+                }
+                className="w-full px-2.5 py-1.5 text-[11px] rounded border border-slate-300 bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Titre Étage Sélection Vedette
+              </label>
+              <input
+                value={themeDraft.featuredStripTitle}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, featuredStripTitle: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Titre Étage Grille Catalogue
+              </label>
+              <input
+                value={themeDraft.catalogTitle}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, catalogTitle: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Titre Étage Garanties COD
+              </label>
+              <input
+                value={themeDraft.trustBannerTitle}
+                onChange={(e) =>
+                  setThemeDraft((prev) => ({ ...prev, trustBannerTitle: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 flex justify-end">
+            <button
+              type="button"
+              disabled={savingTheme}
+              onClick={() => handleSaveThemeConfig()}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow-sm"
+            >
+              <Save className="w-4 h-4" />
+              <span>
+                {savingTheme
+                  ? 'Enregistrement...'
+                  : 'Enregistrer le thème, les couleurs et les étages'}
+              </span>
+            </button>
           </div>
         </div>
       </div>

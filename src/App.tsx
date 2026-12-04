@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Lock, MapPin, MessageCircle, Smartphone, X } from 'lucide-react';
+import { CheckCircle2, Download, ExternalLink, Lock, MapPin, MessageCircle, Smartphone, X } from 'lucide-react';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider, useCart } from './context/CartContext';
 import { apiFetch } from './lib/api';
 import { initStoreAdPixels, trackAdPixelEvent } from './lib/pixels';
+import { usePWAInstall } from './lib/usePWAInstall';
 import { StoreBootstrap, StoreProduct, StoreSettings } from './types';
 import { BrandLogo } from './components/BrandLogo';
 import { StoreHeader, StoreRoute } from './components/store/StoreHeader';
-import { StoreHome } from './components/store/StoreHome';
+import { mergeStoreThemeConfig, StoreHome } from './components/store/StoreHome';
 import { CatalogView } from './components/store/CatalogView';
 import { ProductDetailView } from './components/store/ProductDetailView';
 import { CheckoutView } from './components/store/CheckoutView';
@@ -67,6 +68,7 @@ function parseLocation(): AppRoute {
 
 function StorefrontApp() {
   const { addItem } = useCart();
+  const { isInstallable, isInstalled, isInIframe, install } = usePWAInstall();
   const [route, setRoute] = useState<AppRoute>(() => parseLocation());
   const [bootstrap, setBootstrap] = useState<StoreBootstrap | null>(null);
   const [products, setProducts] = useState<StoreProduct[]>([]);
@@ -80,6 +82,13 @@ function StorefrontApp() {
     }
   });
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
+
+  const handleTriggerPwaInstall = useCallback(async () => {
+    const accepted = await install();
+    if (!accepted) {
+      setPwaModalOpen(true);
+    }
+  }, [install]);
 
   const navigate = useCallback((to: string) => {
     if (window.location.pathname + window.location.search !== to) {
@@ -193,14 +202,23 @@ function StorefrontApp() {
     });
   }, []);
 
+  const activeTheme = mergeStoreThemeConfig(settings.themeConfig);
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div
+      data-store-accent={activeTheme.accentColor}
+      data-store-surface={activeTheme.surfaceMode}
+      data-store-radius={activeTheme.buttonRadius}
+      className="storefront-theme-root min-h-screen flex flex-col bg-slate-50 text-slate-900"
+    >
       <StoreHeader
         settings={settings}
         route={route}
         navigate={navigate}
         searchQuery={route.page === 'catalog' ? route.query || '' : ''}
         onSearchChange={handleHeaderSearchChange}
+        onInstallPwa={handleTriggerPwaInstall}
+        isPwaInstalled={isInstalled}
       />
 
       <main className="flex-1">
@@ -232,6 +250,7 @@ function StorefrontApp() {
                 loading={loading}
                 navigate={navigate}
                 onAddToCart={(p) => handleAddToCartWithPixel(p, 1)}
+                onVisualUpdated={loadStoreData}
               />
             )}
 
@@ -381,10 +400,10 @@ function StorefrontApp() {
               © {new Date().getFullYear()} {settings.storeName} — Paiement à la livraison (DZD) · 58 Wilayas
             </span>
             <div className="flex items-center gap-4">
-              {getSaasConfig().pwaInstallBannerEnabled && (
+              {getSaasConfig().pwaInstallBannerEnabled && !isInstalled && (
                 <button
                   type="button"
-                  onClick={() => setPwaModalOpen(true)}
+                  onClick={handleTriggerPwaInstall}
                   className="inline-flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors"
                 >
                   <Smartphone className="w-3.5 h-3.5" />
@@ -404,7 +423,7 @@ function StorefrontApp() {
         </div>
       </footer>
 
-      {getSaasConfig().pwaInstallBannerEnabled && !pwaDismissed && route.page === 'home' && (
+      {getSaasConfig().pwaInstallBannerEnabled && !isInstalled && !pwaDismissed && route.page === 'home' && (
         <div className="fixed bottom-4 left-4 z-30 max-w-xs bg-slate-900 text-white border border-slate-700 rounded-2xl p-3.5 shadow-xl flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center shrink-0">
             <Smartphone className="w-5 h-5" />
@@ -412,15 +431,16 @@ function StorefrontApp() {
           <div className="flex-1 min-w-0">
             <p className="text-xs font-bold">Application {settings.storeName}</p>
             <p className="text-[11px] text-slate-300 mt-0.5">
-              Ajoutez la boutique et le tableau de bord sur votre écran d’accueil mobile.
+              Installez l’application sur votre téléphone ou ordinateur en 1 clic.
             </p>
             <div className="flex items-center gap-2 mt-2">
               <button
                 type="button"
-                onClick={() => setPwaModalOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold"
+                onClick={handleTriggerPwaInstall}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold"
               >
-                Installer
+                <Download className="w-3 h-3" />
+                <span>Installer</span>
               </button>
               <button
                 type="button"
@@ -443,12 +463,12 @@ function StorefrontApp() {
 
       {pwaModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-slate-900">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Smartphone className="w-5 h-5 text-blue-700" />
                 <h3 className="font-display font-bold text-base text-slate-900">
-                  Installer {settings.storeName} sur votre téléphone
+                  Installer l’application {settings.storeName}
                 </h3>
               </div>
               <button
@@ -459,28 +479,77 @@ function StorefrontApp() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-2.5 text-xs text-slate-600">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="font-bold text-slate-900">Sur Android (Chrome)</p>
-                <p className="mt-0.5">
-                  Appuyez sur le menu <strong>⋮</strong> en haut à droite puis sélectionnez{' '}
-                  <strong>« Installer l’application »</strong> ou <strong>« Ajouter à l’écran d’accueil »</strong>.
-                </p>
+
+            {isInstalled ? (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs font-bold text-emerald-800">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                <span>L’application est déjà installée sur votre appareil !</span>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="font-bold text-slate-900">Sur iPhone / iPad (Safari)</p>
-                <p className="mt-0.5">
-                  Appuyez sur le bouton <strong>Partager</strong> en bas de l’écran puis choisissez{' '}
-                  <strong>« Sur l’écran d’accueil »</strong>.
-                </p>
-              </div>
-            </div>
+            ) : (
+              <>
+                {isInstallable && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await install();
+                      if (ok) setPwaModalOpen(false);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Installer maintenant en 1 clic</span>
+                  </button>
+                )}
+
+                {isInIframe && (
+                  <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-2 text-xs text-blue-900">
+                    <p className="font-bold">Aperçu intégré détecté</p>
+                    <p>
+                      Les navigateurs bloquent l’installation PWA à l’intérieur d’une fenêtre d’aperçu. Ouvrez la boutique dans un onglet direct pour l’installer en 1 clic :
+                    </p>
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Ouvrir dans un nouvel onglet pour installer</span>
+                    </a>
+                  </div>
+                )}
+
+                <div className="space-y-2.5 text-xs text-slate-600">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="font-bold text-slate-900">Sur Android (Chrome)</p>
+                    <p className="mt-0.5">
+                      Appuyez sur le menu <strong>⋮</strong> en haut à droite puis sélectionnez{' '}
+                      <strong>« Installer l’application »</strong> ou <strong>« Ajouter à l’écran d’accueil »</strong>.
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="font-bold text-slate-900">Sur iPhone / iPad (Safari)</p>
+                    <p className="mt-0.5">
+                      Appuyez sur le bouton <strong>Partager</strong> en bas de l’écran puis choisissez{' '}
+                      <strong>« Sur l’écran d’accueil »</strong>.
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="font-bold text-slate-900">Sur Ordinateur (Chrome / Edge)</p>
+                    <p className="mt-0.5">
+                      Cliquez sur l’icône <strong>Installer</strong> à droite de la barre d’adresse en haut du navigateur.
+                    </p>
+                  </div>
+                </div>
+              </>
+            )}
+
             <button
               type="button"
               onClick={() => setPwaModalOpen(false)}
               className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
             >
-              Compris
+              Fermer
             </button>
           </div>
         </div>
