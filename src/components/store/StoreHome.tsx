@@ -4,7 +4,6 @@ import {
   Camera,
   CheckCircle2,
   MessageCircle,
-  Palette,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -14,6 +13,9 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { adminFetch } from '../../lib/api';
 import {
+  CodBundlesConfig,
+  CodBundleTierConfig,
+  DEFAULT_COD_BUNDLES_CONFIG,
   DEFAULT_STORE_THEME_CONFIG,
   HomeSectionId,
   HomeThemePreset,
@@ -89,6 +91,48 @@ export const STORE_SURFACE_MODES: { id: StoreSurfaceMode; label: string }[] = [
   { id: 'dark', label: 'Mode Sombre (Dark)' },
 ];
 
+export function mergeCodBundlesConfig(raw?: Partial<CodBundlesConfig> | null): CodBundlesConfig {
+  if (!raw || typeof raw !== 'object') return DEFAULT_COD_BUNDLES_CONFIG;
+  const rawTiers = Array.isArray(raw.tiers) ? raw.tiers : [];
+  const mergedTiers: [CodBundleTierConfig, CodBundleTierConfig, CodBundleTierConfig] = [
+    1, 2, 3,
+  ].map((id, idx) => {
+    const defTier = DEFAULT_COD_BUNDLES_CONFIG.tiers[idx];
+    const found =
+      rawTiers.find((t: any) => t && Number(t.id) === id) ||
+      (rawTiers[idx] && typeof rawTiers[idx] === 'object' ? rawTiers[idx] : null);
+    if (!found) return defTier;
+    return {
+      id: id as 1 | 2 | 3,
+      enabled: typeof found.enabled === 'boolean' ? found.enabled : defTier.enabled,
+      quantity: Math.max(1, Math.min(99, Math.round(Number(found.quantity) || defTier.quantity))),
+      discountPercent: Math.max(
+        0,
+        Math.min(90, Math.round(Number(found.discountPercent ?? defTier.discountPercent) || 0)),
+      ),
+      title:
+        typeof found.title === 'string' && found.title.trim() ? found.title.trim() : defTier.title,
+      badge:
+        typeof found.badge === 'string' ? found.badge.trim() : defTier.badge,
+      freeShipping:
+        typeof found.freeShipping === 'boolean' ? found.freeShipping : defTier.freeShipping,
+    };
+  }) as [CodBundleTierConfig, CodBundleTierConfig, CodBundleTierConfig];
+
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_COD_BUNDLES_CONFIG.enabled,
+    sectionTitle:
+      typeof raw.sectionTitle === 'string' && raw.sectionTitle.trim()
+        ? raw.sectionTitle.trim()
+        : DEFAULT_COD_BUNDLES_CONFIG.sectionTitle,
+    sectionSubtitle:
+      typeof raw.sectionSubtitle === 'string'
+        ? raw.sectionSubtitle.trim()
+        : DEFAULT_COD_BUNDLES_CONFIG.sectionSubtitle,
+    tiers: mergedTiers,
+  };
+}
+
 export function mergeStoreThemeConfig(raw?: Partial<StoreThemeConfig> | null): StoreThemeConfig {
   if (!raw) return DEFAULT_STORE_THEME_CONFIG;
   const validSections: HomeSectionId[] = [
@@ -113,6 +157,7 @@ export function mergeStoreThemeConfig(raw?: Partial<StoreThemeConfig> | null): S
       ...DEFAULT_STORE_THEME_CONFIG.enabledSections,
       ...(raw.enabledSections || {}),
     },
+    codBundles: mergeCodBundlesConfig(raw.codBundles),
   };
 }
 
@@ -145,7 +190,6 @@ export function StoreHome({
   const [homePage, setHomePage] = useState<number>(1);
   const [homePageSize, setHomePageSize] = useState<number>(theme.defaultPageSize || 6);
   const [uploadingSlot, setUploadingSlot] = useState<HomeVisualKind | null>(null);
-  const [savingQuickTheme, setSavingQuickTheme] = useState(false);
   const [visualFeedback, setVisualFeedback] = useState<string | null>(null);
   const showcaseRef = useRef<HTMLElement | null>(null);
 
@@ -160,27 +204,6 @@ export function StoreHome({
   const catAccImageUrl = hv?.catAccessoriesImageUrl || DEFAULT_CAT_ACC_IMG;
   const catGamingImageUrl = hv?.catGamingImageUrl || DEFAULT_CAT_GAMING_IMG;
   const catDigitalImageUrl = hv?.catDigitalImageUrl || DEFAULT_CAT_DIGITAL_IMG;
-
-  const handleQuickThemeUpdate = async (patch: Partial<StoreThemeConfig>) => {
-    setSavingQuickTheme(true);
-    setVisualFeedback(null);
-    try {
-      const nextTheme: StoreThemeConfig = {
-        ...theme,
-        ...patch,
-      };
-      await adminFetch('/api/admin/store-theme', {
-        method: 'POST',
-        body: JSON.stringify({ themeConfig: nextTheme }),
-      });
-      setVisualFeedback('Thème et couleurs de la boutique appliqués en direct.');
-      onVisualUpdated?.();
-    } catch (err: any) {
-      setVisualFeedback(err?.message || 'Erreur lors de la mise à jour du thème.');
-    } finally {
-      setSavingQuickTheme(false);
-    }
-  };
 
   const handleUploadSlotPhoto = async (slotKind: HomeVisualKind, file: File | undefined) => {
     if (!file) return;
@@ -1051,77 +1074,6 @@ export function StoreHome({
 
   return (
     <div className="space-y-14 pb-20">
-      {/* Live Admin Theme & Homepage Customizer Bar (Visible only to logged-in Admins) */}
-      {isAdmin && (
-        <div className="bg-slate-900 text-white border-b border-slate-800">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Palette className="w-4 h-4 text-blue-400 shrink-0" />
-              <span className="text-xs font-bold">
-                2FP ThemeStudio (Mode Admin) :
-              </span>
-              <select
-                value={theme.homeTheme}
-                disabled={savingQuickTheme}
-                onChange={(e) =>
-                  handleQuickThemeUpdate({ homeTheme: e.target.value as HomeThemePreset })
-                }
-                className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-white"
-              >
-                {HOME_THEME_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={theme.surfaceMode}
-                disabled={savingQuickTheme}
-                onChange={(e) =>
-                  handleQuickThemeUpdate({ surfaceMode: e.target.value as StoreSurfaceMode })
-                }
-                className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-white"
-              >
-                {STORE_SURFACE_MODES.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    Fond : {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] text-slate-400">Couleur :</span>
-              <div className="flex items-center gap-1.5">
-                {STORE_ACCENT_COLORS.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    disabled={savingQuickTheme}
-                    onClick={() => handleQuickThemeUpdate({ accentColor: c.id })}
-                    title={c.label}
-                    className={`w-5 h-5 rounded-full border-2 transition-transform ${
-                      theme.accentColor === c.id
-                        ? 'border-white scale-115 ring-2 ring-white/40'
-                        : 'border-transparent opacity-80 hover:opacity-100'
-                    }`}
-                    style={{ backgroundColor: c.hex }}
-                  />
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate('/admin')}
-                className="ml-2 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
-              >
-                Modifier les étages &amp; textes →
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {isAdmin && visualFeedback && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center justify-between">

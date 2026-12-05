@@ -907,7 +907,9 @@ export function createApp() {
         const rate =
           (chosenCarrier ? rateRows.find((r) => r.carrierId === chosenCarrier.id) : rateRows[0]) || null;
 
-        if (rate && shippingPricesEnabled && chosenCarrier) {
+        if (req.body?.freeShippingBundle === true) {
+          shippingFeeDzd = 0;
+        } else if (rate && shippingPricesEnabled && chosenCarrier) {
           const modeEnabled =
             effectiveDeliveryType === 'stop_desk'
               ? chosenCarrier.supportsStopDesk !== false
@@ -4490,10 +4492,15 @@ ${itemsXml}
   app.post('/api/admin/store-theme', requireAdmin, async (req, res) => {
     try {
       const { themeConfig } = req.body || {};
+      const previousThemeConfig = (await getStoreThemeConfigFromMediaAssets()) || {};
       await db.delete(mediaAssets).where(eq(mediaAssets.kind, STORE_THEME_CONFIG_KIND));
 
       if (themeConfig && typeof themeConfig === 'object') {
-        const buf = Buffer.from(JSON.stringify(themeConfig), 'utf8');
+        const mergedPayload = {
+          ...previousThemeConfig,
+          ...themeConfig,
+        };
+        const buf = Buffer.from(JSON.stringify(mergedPayload), 'utf8');
         await db.insert(mediaAssets).values({
           filename: 'store_theme_config.json',
           mimeType: 'application/json',

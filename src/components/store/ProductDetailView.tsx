@@ -12,8 +12,12 @@ import {
   Minus,
   PackageCheck,
   Palette,
+  Pencil,
   PhoneCall,
   Plus,
+  Power,
+  RotateCcw,
+  Save,
   Share2,
   ShieldCheck,
   ShoppingBag,
@@ -22,7 +26,8 @@ import {
   Zap,
   ZoomIn,
 } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
+import { adminFetch, apiFetch } from '../../lib/api';
 import { initStoreAdPixels, trackAdPixelEvent } from '../../lib/pixels';
 import { ALGERIA_WILAYAS, getCommunesByWilayaCode } from '../../shared/algeria';
 import {
@@ -31,8 +36,12 @@ import {
   getSaasConfig,
   isValidAlgerianPhone,
   resolveEffectiveShippingQuote,
+  saveSaasConfig,
 } from '../../shared/domain';
 import {
+  CodBundlesConfig,
+  CodBundleTierConfig,
+  DEFAULT_COD_BUNDLES_CONFIG,
   ProductColorOption,
   PublicReview,
   StoreBootstrap,
@@ -42,6 +51,7 @@ import {
 import { ImageZoomLightbox } from '../ImageZoomLightbox';
 import { ProductImage } from '../ProductImage';
 import { StarInput, StarRating } from '../StarRating';
+import { mergeCodBundlesConfig, mergeStoreThemeConfig } from './StoreHome';
 
 const COMPATIBLE_PHONE_MODELS = [
   'Universel / Standard',
@@ -67,6 +77,7 @@ interface ProductDetailViewProps {
   onAddToCart: (product: StoreProduct, qty: number, selectedColor?: string) => void;
   onGoCheckout: () => void;
   onTrackOrder?: (reference: string) => void;
+  onSettingsUpdated?: () => void;
 }
 
 export function ProductDetailView({
@@ -79,7 +90,11 @@ export function ProductDetailView({
   onAddToCart,
   onGoCheckout,
   onTrackOrder,
+  onSettingsUpdated,
 }: ProductDetailViewProps) {
+  const { admin } = useAuth();
+  const isAdmin = Boolean(admin);
+
   const [product, setProduct] = useState<StoreProduct | null>(null);
   const [reviews, setReviews] = useState<PublicReview[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,6 +109,27 @@ export function ProductDetailView({
   const [saasConfig, setSaasConfig] = useState(() => getSaasConfig());
   const [shareLinkCopied, setShareLinkCopied] = useState(false);
   const expressFormRef = useRef<HTMLDivElement | null>(null);
+
+  const activeTheme = useMemo(
+    () => mergeStoreThemeConfig(settings.themeConfig || bootstrap?.settings?.themeConfig),
+    [bootstrap?.settings?.themeConfig, settings.themeConfig],
+  );
+  const [localCodBundles, setLocalCodBundles] = useState<CodBundlesConfig>(() =>
+    mergeCodBundlesConfig(
+      settings.themeConfig?.codBundles || bootstrap?.settings?.themeConfig?.codBundles,
+    ),
+  );
+  const [editingBundles, setEditingBundles] = useState(false);
+  const [savingBundles, setSavingBundles] = useState(false);
+  const [bundleFeedback, setBundleFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const rawBundles =
+      settings.themeConfig?.codBundles || bootstrap?.settings?.themeConfig?.codBundles;
+    if (rawBundles) {
+      setLocalCodBundles(mergeCodBundlesConfig(rawBundles));
+    }
+  }, [bootstrap?.settings?.themeConfig?.codBundles, settings.themeConfig?.codBundles]);
 
   // Direct 1-Page COD Express Order Form State (2FP ExpressCheckout & FormBuilder) — 100% COD
   const [expressFullName, setExpressFullName] = useState(() => {
@@ -292,6 +328,77 @@ export function ProductDetailView({
     [crossSellCandidates, selectedCrossSellIds],
   );
 
+  const hasExplicitDbBundles = Boolean(
+    settings.themeConfig?.codBundles || bootstrap?.settings?.themeConfig?.codBundles,
+  );
+  const bundlesAreActive = hasExplicitDbBundles
+    ? localCodBundles.enabled
+    : localCodBundles.enabled && saasConfig.quantityBundlesEnabled;
+
+  const enabledBundleTiers = useMemo(() => {
+    if (!product) return [];
+    return localCodBundles.tiers.filter(
+      (t) =>
+        t.enabled &&
+        (product.productType === 'digital' || product.stockQuantity >= t.quantity),
+    );
+  }, [localCodBundles.tiers, product]);
+
+  const activeBundleTier = useMemo(() => {
+    if (!bundlesAreActive || enabledBundleTiers.length === 0) return null;
+    return (
+      enabledBundleTiers.find((t) => t.id === selectedBundle && t.quantity === quantity) ||
+      enabledBundleTiers.find((t) => t.quantity === quantity) ||
+      null
+    );
+  }, [bundlesAreActive, enabledBundleTiers, quantity, selectedBundle]);
+
+  const hasBundleFreeShipping = Boolean(bundlesAreActive && activeBundleTier?.freeShipping);
+
+  const handlePersistCodBundles = async (nextBundles: CodBundlesConfig, feedbackMsg?: string) => {
+    const cleanBundles = mergeCodBundlesConfig(nextBundles);
+    setLocalCodBundles(cleanBundles);
+    saveSaasConfig({ quantityBundlesEnabled: cleanBundles.enabled });
+    setSavingBundles(true);
+    setBundleFeedback(null);
+    try {
+      await adminFetch('/api/admin/store-theme', {
+        method: 'POST',
+        body: JSON.stringify({
+          themeConfig: {
+            ...activeTheme,
+            codBundles: cleanBundles,
+          },
+        }),
+      });
+      setBundleFeedback(
+        feedbackMsg ||
+          (cleanBundles.enabled
+            ? 'Remises Packs COD enregistrées et activées sur la boutique.'
+            : 'Remises Packs COD désactivées sur toute la boutique.'),
+      );
+      if (onSettingsUpdated) onSettingsUpdated();
+    } catch (err: any) {
+      setBundleFeedback(err?.message || 'Erreur lors de la sauvegarde des remises.');
+    } finally {
+      setSavingBundles(false);
+    }
+  };
+
+  const handleUpdateTierDraft = (
+    tierId: 1 | 2 | 3,
+    patch: Partial<CodBundleTierConfig>,
+  ) => {
+    setLocalCodBundles((prev) => ({
+      ...prev,
+      tiers: prev.tiers.map((t) => (t.id === tierId ? { ...t, ...patch } : t)) as [
+        CodBundleTierConfig,
+        CodBundleTierConfig,
+        CodBundleTierConfig,
+      ],
+    }));
+  };
+
   // Calculate live shipping fee for the selected wilaya & carrier (respecting deactivated prices & delivery modes)
   const liveShippingInfo = useMemo(() => {
     if (!product || product.productType === 'digital') {
@@ -315,8 +422,7 @@ export function ProductDetailView({
       requestedCarrierId: expressCarrierId,
       shippingPricesEnabled: saasConfig.shippingPricesEnabled,
     });
-    // Bundle 3 offers free/priority shipping discount
-    const effectiveFee = selectedBundle === 3 ? 0 : quote.feeDzd;
+    const effectiveFee = hasBundleFreeShipping ? 0 : quote.feeDzd;
     return {
       ...quote,
       feeDzd: effectiveFee,
@@ -327,9 +433,9 @@ export function ProductDetailView({
     expressCarrierId,
     expressDeliveryType,
     expressWilaya,
+    hasBundleFreeShipping,
     product,
     saasConfig.shippingPricesEnabled,
-    selectedBundle,
   ]);
 
   useEffect(() => {
@@ -345,11 +451,7 @@ export function ProductDetailView({
   const bundlePricing = useMemo(() => {
     const unit = product?.priceDzd || 0;
     const discountPct =
-      saasConfig.quantityBundlesEnabled && selectedBundle === 2
-        ? 10
-        : saasConfig.quantityBundlesEnabled && selectedBundle === 3
-        ? 15
-        : 0;
+      bundlesAreActive && activeBundleTier ? activeBundleTier.discountPercent : 0;
     const effectiveUnit = Math.round((unit * (100 - discountPct)) / 100);
     const mainSubtotalDzd = effectiveUnit * quantity;
     const crossSellTotalDzd = selectedCrossSellProducts.reduce(
@@ -372,17 +474,17 @@ export function ProductDetailView({
       totalDzd,
     };
   }, [
+    activeBundleTier,
+    bundlesAreActive,
     liveShippingInfo.feeDzd,
     product?.priceDzd,
     quantity,
-    saasConfig.quantityBundlesEnabled,
-    selectedBundle,
     selectedCrossSellProducts,
   ]);
 
-  const handleSelectBundle = (bundleQty: 1 | 2 | 3) => {
-    setSelectedBundle(bundleQty);
-    setQuantity(bundleQty);
+  const handleSelectBundle = (tier: CodBundleTierConfig) => {
+    setSelectedBundle(tier.id);
+    setQuantity(tier.quantity);
   };
 
   const toggleCrossSell = (id: number) => {
@@ -453,6 +555,7 @@ export function ProductDetailView({
             product.productType === 'digital' ? 'digital' : liveShippingInfo.effectiveDeliveryType,
           carrierId: liveShippingInfo.carrier?.id || expressCarrierId || activeCarriers[0]?.id || undefined,
           shippingPricesEnabled: saasConfig.shippingPricesEnabled,
+          freeShippingBundle: hasBundleFreeShipping,
           antiSpamEnabled: saasConfig.antiSpamEnabled,
           antiSpamCooldownMinutes: saasConfig.antiSpamCooldownMinutes,
           googleSheetsWebhookUrl:
@@ -463,7 +566,11 @@ export function ProductDetailView({
           customerNotes: `[Paiement à la livraison COD]${
             combinedVariantLabel ? ` · Variante : ${combinedVariantLabel}` : ''
           }${
-            selectedBundle > 1 ? ` · Pack Offre ${selectedBundle} unités (-${bundlePricing.discountPct}%)` : ''
+            activeBundleTier && (activeBundleTier.discountPercent > 0 || activeBundleTier.quantity > 1)
+              ? ` · Pack Offre ${activeBundleTier.title} (-${bundlePricing.discountPct}%${
+                  hasBundleFreeShipping ? ' + Livraison Offerte' : ''
+                })`
+              : ''
           }${
             selectedCrossSellProducts.length > 0
               ? ` · +${selectedCrossSellProducts.length} article(s) groupé(s) dans le même colis`
@@ -872,44 +979,293 @@ export function ProductDetailView({
               </div>
             )}
 
-            {/* Quantity Bundles / Offres Dégressives COD (2FP BoostCOD) */}
-            {saasConfig.quantityBundlesEnabled && !outOfStock && product.stockQuantity >= 2 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Offres Packs &amp; Remises Quantité (COD)
-                  </span>
-                  <span className="text-[11px] font-semibold text-emerald-700">
-                    Achetez plus, économisez plus
-                  </span>
+            {/* Admin Quick-Control & Inline Editor for Special COD Bundle Discounts */}
+            {isAdmin && (
+              <div className="rounded-xl border border-slate-300 bg-slate-900 text-white p-3.5 space-y-3 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        bundlesAreActive
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                          : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                      }`}
+                    >
+                      <Power className="w-3 h-3" />
+                      <span>
+                        Remise Spéciale Packs COD : {bundlesAreActive ? 'ACTIVÉE' : 'DÉSACTIVÉE'}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={savingBundles}
+                      onClick={() =>
+                        handlePersistCodBundles(
+                          { ...localCodBundles, enabled: !bundlesAreActive },
+                          !bundlesAreActive
+                            ? 'Remise spéciale Packs COD réactivée.'
+                            : 'Remise spéciale Packs COD désactivée.',
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        bundlesAreActive
+                          ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      }`}
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>
+                        {bundlesAreActive ? 'Désactiver la remise' : 'Réactiver la remise'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setEditingBundles((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>{editingBundles ? 'Fermer' : 'Modifier les % & paliers'}</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {[
-                    {
-                      qty: 1 as const,
-                      title: '1 Unité',
-                      badge: 'Standard',
-                      desc: formatDzd(product.priceDzd),
-                    },
-                    {
-                      qty: 2 as const,
-                      title: '2 Unités (-10%)',
-                      badge: 'Populaire',
-                      desc: `${formatDzd(Math.round(product.priceDzd * 0.9))} / u.`,
-                    },
-                    {
-                      qty: 3 as const,
-                      title: '3 Unités (-15%)',
-                      badge: 'Livraison Offerte',
-                      desc: `${formatDzd(Math.round(product.priceDzd * 0.85))} / u.`,
-                    },
-                  ].map((b) => {
-                    const active = selectedBundle === b.qty && quantity === b.qty;
+
+                {bundleFeedback && (
+                  <p className="text-[11px] font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-700/60 rounded-lg px-2.5 py-1.5">
+                    ✓ {bundleFeedback}
+                  </p>
+                )}
+
+                {editingBundles && (
+                  <div className="pt-2 border-t border-slate-700 space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-300 mb-1">
+                          Titre de la section
+                        </label>
+                        <input
+                          value={localCodBundles.sectionTitle}
+                          onChange={(e) =>
+                            setLocalCodBundles((prev) => ({
+                              ...prev,
+                              sectionTitle: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-300 mb-1">
+                          Sous-titre à droite
+                        </label>
+                        <input
+                          value={localCodBundles.sectionSubtitle}
+                          onChange={(e) =>
+                            setLocalCodBundles((prev) => ({
+                              ...prev,
+                              sectionSubtitle: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {localCodBundles.tiers.map((t) => {
+                        const previewUnitDzd = Math.round(
+                          (product.priceDzd * (100 - t.discountPercent)) / 100,
+                        );
+                        return (
+                          <div
+                            key={t.id}
+                            className={`p-2.5 rounded-xl border space-y-2 ${
+                              t.enabled
+                                ? 'bg-slate-800/90 border-slate-700'
+                                : 'bg-slate-900/50 border-slate-800 opacity-60'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-2 font-bold text-white cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={t.enabled}
+                                  onChange={(e) =>
+                                    handleUpdateTierDraft(t.id, { enabled: e.target.checked })
+                                  }
+                                  className="rounded border-slate-600 text-blue-600"
+                                />
+                                <span>
+                                  Offre Pack #{t.id} ({t.enabled ? 'Activée' : 'Désactivée'})
+                                </span>
+                              </label>
+                              <span className="font-mono text-[11px] text-emerald-300 font-bold">
+                                Aperçu : {formatDzd(previewUnitDzd)}
+                                {t.quantity > 1 ? ' / u.' : ''}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">
+                                  Quantité
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={99}
+                                  value={t.quantity}
+                                  onChange={(e) =>
+                                    handleUpdateTierDraft(t.id, {
+                                      quantity: Math.max(1, Number(e.target.value) || 1),
+                                    })
+                                  }
+                                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white font-mono text-xs"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">
+                                  Remise (%)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={90}
+                                  value={t.discountPercent}
+                                  onChange={(e) =>
+                                    handleUpdateTierDraft(t.id, {
+                                      discountPercent: Math.min(
+                                        90,
+                                        Math.max(0, Number(e.target.value) || 0),
+                                      ),
+                                    })
+                                  }
+                                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white font-mono text-xs"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">
+                                  Libellé
+                                </label>
+                                <input
+                                  value={t.title}
+                                  onChange={(e) =>
+                                    handleUpdateTierDraft(t.id, { title: e.target.value })
+                                  }
+                                  placeholder="Ex: 2 Unités"
+                                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white text-xs"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">
+                                  Badge
+                                </label>
+                                <input
+                                  value={t.badge}
+                                  onChange={(e) =>
+                                    handleUpdateTierDraft(t.id, { badge: e.target.value })
+                                  }
+                                  placeholder="Ex: Populaire"
+                                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white text-xs"
+                                />
+                              </div>
+                            </div>
+
+                            <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pt-0.5">
+                              <input
+                                type="checkbox"
+                                checked={t.freeShipping}
+                                onChange={(e) =>
+                                  handleUpdateTierDraft(t.id, { freeShipping: e.target.checked })
+                                }
+                                className="rounded border-slate-600 text-emerald-500"
+                              />
+                              <span>Offrir la livraison gratuite (0 DZD) sur ce pack</span>
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={savingBundles}
+                        onClick={() =>
+                          handlePersistCodBundles(
+                            DEFAULT_COD_BUNDLES_CONFIG,
+                            'Remises Packs COD réinitialisées par défaut.',
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-600 hover:bg-slate-800 text-slate-300 text-xs font-semibold"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Réinitialiser par défaut</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={savingBundles}
+                        onClick={() => handlePersistCodBundles(localCodBundles)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>
+                          {savingBundles ? 'Enregistrement...' : 'Enregistrer les remises'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Quantity Bundles / Offres Dégressives COD (2FP BoostCOD) */}
+            {bundlesAreActive && !outOfStock && enabledBundleTiers.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    {localCodBundles.sectionTitle}
+                  </span>
+                  {localCodBundles.sectionSubtitle && (
+                    <span className="text-[11px] font-semibold text-emerald-700">
+                      {localCodBundles.sectionSubtitle}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`grid grid-cols-1 gap-2.5 ${
+                    enabledBundleTiers.length === 1
+                      ? 'sm:grid-cols-1'
+                      : enabledBundleTiers.length === 2
+                      ? 'sm:grid-cols-2'
+                      : 'sm:grid-cols-3'
+                  }`}
+                >
+                  {enabledBundleTiers.map((t) => {
+                    const active = activeBundleTier?.id === t.id;
+                    const tierUnitPrice = Math.round(
+                      (product.priceDzd * (100 - t.discountPercent)) / 100,
+                    );
+                    const headingLabel =
+                      t.discountPercent > 0 && !t.title.includes('%')
+                        ? `${t.title} (-${t.discountPercent}%)`
+                        : t.title;
+                    const priceLabel =
+                      t.quantity > 1 || t.discountPercent > 0
+                        ? `${formatDzd(tierUnitPrice)} / u.`
+                        : formatDzd(tierUnitPrice);
                     return (
                       <button
-                        key={b.qty}
+                        key={t.id}
                         type="button"
-                        onClick={() => handleSelectBundle(b.qty)}
+                        onClick={() => handleSelectBundle(t)}
                         className={`p-3 rounded-xl border-2 text-left transition-all ${
                           active
                             ? 'border-blue-700 bg-blue-50/70 shadow-xs'
@@ -917,20 +1273,24 @@ export function ProductDetailView({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-slate-900">{b.title}</span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              b.qty === 3
-                                ? 'bg-emerald-600 text-white'
-                                : b.qty === 2
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            {b.badge}
-                          </span>
+                          <span className="text-xs font-bold text-slate-900">{headingLabel}</span>
+                          {t.badge && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                t.freeShipping || t.id === 3
+                                  ? 'bg-emerald-600 text-white'
+                                  : t.id === 2
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {t.badge}
+                            </span>
+                          )}
                         </div>
-                        <p className="mt-1 font-mono text-xs font-semibold text-slate-700">{b.desc}</p>
+                        <p className="mt-1 font-mono text-xs font-semibold text-slate-700">
+                          {priceLabel}
+                        </p>
                       </button>
                     );
                   })}
@@ -1240,7 +1600,7 @@ export function ProductDetailView({
                                       : 'text-slate-600'
                                   }`}
                                 >
-                                  {selectedBundle === 3
+                                  {hasBundleFreeShipping
                                     ? 'OFFERTE (0 DZD)'
                                     : !liveShippingInfo.pricesActive
                                     ? "Tarif confirmé à l'appel"
@@ -1270,7 +1630,7 @@ export function ProductDetailView({
                                       : 'text-slate-600'
                                   }`}
                                 >
-                                  {selectedBundle === 3
+                                  {hasBundleFreeShipping
                                     ? 'OFFERTE (0 DZD)'
                                     : !liveShippingInfo.pricesActive
                                     ? "Tarif confirmé à l'appel"
@@ -1382,7 +1742,7 @@ export function ProductDetailView({
                           {liveShippingInfo.effectiveDeliveryType === 'stop_desk' ? 'Stop Desk' : 'Domicile'})
                         </span>
                         <span className="font-mono font-semibold text-emerald-700">
-                          {selectedBundle === 3
+                          {hasBundleFreeShipping
                             ? 'OFFERTE'
                             : !liveShippingInfo.pricesActive
                             ? "Confirmée à l'appel"

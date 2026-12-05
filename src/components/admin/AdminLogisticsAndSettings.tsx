@@ -33,10 +33,17 @@ import {
   getSaasConfig,
   saveSaasConfig,
 } from '../../shared/domain';
-import { DEFAULT_STORE_THEME_CONFIG, HomeSectionId, StoreThemeConfig } from '../../types';
+import {
+  CodBundleTierConfig,
+  DEFAULT_COD_BUNDLES_CONFIG,
+  DEFAULT_STORE_THEME_CONFIG,
+  HomeSectionId,
+  StoreThemeConfig,
+} from '../../types';
 import { BrandLogo } from '../BrandLogo';
 import {
   HOME_THEME_PRESETS,
+  mergeCodBundlesConfig,
   mergeStoreThemeConfig,
   STORE_ACCENT_COLORS,
   STORE_SURFACE_MODES,
@@ -1299,7 +1306,10 @@ export function AdminSettings({
     { label: 'Support Smartphone Magnétique Studio', url: '/src/assets/images/real_phone_holder_watch_studio_1796241465850.jpg' },
   ];
 
-  const handleSaveThemeConfig = async (customNext?: StoreThemeConfig) => {
+  const handleSaveThemeConfig = async (
+    customNext?: StoreThemeConfig,
+    customFeedbackMsg?: string,
+  ) => {
     const payload = customNext || themeDraft;
     setSavingTheme(true);
     setFeedback(null);
@@ -1311,19 +1321,40 @@ export function AdminSettings({
       const merged = mergeStoreThemeConfig(res.themeConfig || payload);
       setThemeDraft(merged);
       setForm((prev: any) => ({ ...prev, themeConfig: merged }));
+      saveSaasConfig({ quantityBundlesEnabled: merged.codBundles.enabled });
       setFeedback({
         type: 'ok',
-        msg: 'Thème de la page d’accueil, couleurs globales et ordre des étages enregistrés avec succès.',
+        msg:
+          customFeedbackMsg ||
+          'Thème de la page d’accueil, remises spéciales COD, couleurs globales et étages enregistrés avec succès.',
       });
       onRefresh();
     } catch (err: any) {
       setFeedback({
         type: 'err',
-        msg: err?.message || 'Erreur lors de la sauvegarde du thème de la boutique.',
+        msg: err?.message || 'Erreur lors de la sauvegarde de la configuration.',
       });
     } finally {
       setSavingTheme(false);
     }
+  };
+
+  const handleUpdateBundleTier = (
+    tierId: 1 | 2 | 3,
+    patch: Partial<CodBundleTierConfig>,
+  ) => {
+    setThemeDraft((prev) => {
+      const currentBundles = mergeCodBundlesConfig(prev.codBundles);
+      return {
+        ...prev,
+        codBundles: {
+          ...currentBundles,
+          tiers: currentBundles.tiers.map((t) =>
+            t.id === tierId ? { ...t, ...patch } : t,
+          ) as [CodBundleTierConfig, CodBundleTierConfig, CodBundleTierConfig],
+        },
+      };
+    });
   };
 
   const handleMoveSection = (index: number, direction: -1 | 1) => {
@@ -1414,6 +1445,308 @@ export function AdminSettings({
           {feedback.msg}
         </div>
       )}
+
+      {/* OFFRES PACKS & REMISES SPÉCIALES QUANTITÉ (COD) — ACTIVER / DÉSACTIVER & MODIFIER LES % */}
+      <div className="bg-white border-2 border-blue-200 rounded-xl p-6 space-y-5 shadow-xs">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Star className="w-5 h-5 text-blue-700" />
+              <h3 className="font-display font-bold text-base text-slate-900">
+                Offres Packs &amp; Remises Spéciales Quantité (COD)
+              </h3>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  themeDraft.codBundles.enabled
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                <Power className="w-3 h-3" />
+                <span>{themeDraft.codBundles.enabled ? 'ACTIVÉES' : 'DÉSACTIVÉES'}</span>
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Activez ou désactivez les remises spéciales par quantité sur les fiches produits en 1 clic, et personnalisez librement les pourcentages (<strong>-10%</strong>, <strong>-15%</strong>...), les libellés, les badges et l’option <strong>Livraison Offerte (0 DZD)</strong> de chaque pack.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={savingTheme}
+              onClick={() => {
+                const nextEnabled = !themeDraft.codBundles.enabled;
+                const nextDraft: StoreThemeConfig = {
+                  ...themeDraft,
+                  codBundles: {
+                    ...themeDraft.codBundles,
+                    enabled: nextEnabled,
+                  },
+                };
+                handleSaveThemeConfig(
+                  nextDraft,
+                  nextEnabled
+                    ? 'Remises spéciales Packs COD réactivées sur toutes les fiches produits.'
+                    : 'Remises spéciales Packs COD désactivées sur toutes les fiches produits.',
+                );
+              }}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition-colors ${
+                themeDraft.codBundles.enabled
+                  ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+            >
+              {themeDraft.codBundles.enabled ? (
+                <>
+                  <PowerOff className="w-4 h-4" />
+                  <span>Désactiver les remises spéciales</span>
+                </>
+              ) : (
+                <>
+                  <Power className="w-4 h-4" />
+                  <span>Réactiver les remises spéciales</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={savingTheme}
+              onClick={() =>
+                handleSaveThemeConfig(
+                  {
+                    ...themeDraft,
+                    codBundles: DEFAULT_COD_BUNDLES_CONFIG,
+                  },
+                  'Offres Packs & Remises Quantité COD réinitialisées par défaut (1x Standard, 2x -10%, 3x -15% + Livraison Offerte).',
+                )
+              }
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Par défaut</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={savingTheme}
+              onClick={() =>
+                handleSaveThemeConfig(
+                  undefined,
+                  'Modifications des Offres Packs & Remises Quantité COD enregistrées avec succès.',
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs"
+            >
+              <Save className="w-4 h-4" />
+              <span>{savingTheme ? 'Enregistrement...' : 'Enregistrer les remises'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Section Titles */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Titre de la section sur la fiche produit
+            </label>
+            <input
+              value={themeDraft.codBundles.sectionTitle}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({
+                  ...prev,
+                  codBundles: {
+                    ...prev.codBundles,
+                    sectionTitle: e.target.value,
+                  },
+                }))
+              }
+              placeholder="Offres Packs & Remises Quantité (COD)"
+              className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Sous-titre affiché à droite
+            </label>
+            <input
+              value={themeDraft.codBundles.sectionSubtitle}
+              onChange={(e) =>
+                setThemeDraft((prev) => ({
+                  ...prev,
+                  codBundles: {
+                    ...prev.codBundles,
+                    sectionSubtitle: e.target.value,
+                  },
+                }))
+              }
+              placeholder="Achetez plus, économisez plus"
+              className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300"
+            />
+          </div>
+        </div>
+
+        {/* 3 Editable Pack Tiers */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {themeDraft.codBundles.tiers.map((tier) => {
+            const samplePriceDzd = 3500;
+            const previewUnitDzd = Math.round(
+              (samplePriceDzd * (100 - tier.discountPercent)) / 100,
+            );
+            const headingPreview =
+              tier.discountPercent > 0 && !tier.title.includes('%')
+                ? `${tier.title} (-${tier.discountPercent}%)`
+                : tier.title;
+            return (
+              <div
+                key={tier.id}
+                className={`p-4 rounded-xl border-2 space-y-3 transition-all ${
+                  tier.enabled && themeDraft.codBundles.enabled
+                    ? 'border-blue-200 bg-slate-50/70'
+                    : 'border-slate-200 bg-slate-100/60 opacity-70'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                  <span className="font-display font-bold text-xs text-slate-900">
+                    Palier Pack #{tier.id}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleUpdateBundleTier(tier.id, { enabled: !tier.enabled })
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                      tier.enabled
+                        ? 'bg-emerald-100 text-emerald-900 hover:bg-emerald-200'
+                        : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                    }`}
+                  >
+                    <Power className="w-3 h-3" />
+                    <span>{tier.enabled ? 'Palier Activé' : 'Palier Désactivé'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Quantité (unités)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={tier.quantity}
+                      onChange={(e) =>
+                        handleUpdateBundleTier(tier.id, {
+                          quantity: Math.max(1, Math.min(99, Number(e.target.value) || 1)),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border border-slate-300 bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Remise spéciale (%)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min={0}
+                        max={90}
+                        value={tier.discountPercent}
+                        onChange={(e) =>
+                          handleUpdateBundleTier(tier.id, {
+                            discountPercent: Math.max(
+                              0,
+                              Math.min(90, Number(e.target.value) || 0),
+                            ),
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border border-slate-300 bg-white pr-6"
+                      />
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                        %
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Titre du palier
+                  </label>
+                  <input
+                    value={tier.title}
+                    onChange={(e) =>
+                      handleUpdateBundleTier(tier.id, { title: e.target.value })
+                    }
+                    placeholder="Ex: 2 Unités"
+                    className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Badge affiché à droite
+                  </label>
+                  <input
+                    value={tier.badge}
+                    onChange={(e) =>
+                      handleUpdateBundleTier(tier.id, { badge: e.target.value })
+                    }
+                    placeholder="Ex: Standard, Populaire, Livraison Offerte"
+                    className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 pt-1 text-xs font-semibold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tier.freeShipping}
+                    onChange={(e) =>
+                      handleUpdateBundleTier(tier.id, { freeShipping: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                  />
+                  <span>Livraison Offerte (0 DZD) sur ce pack</span>
+                </label>
+
+                {/* Live Card Preview (example 3 500 DZD) */}
+                <div className="pt-2 border-t border-slate-200">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
+                    Aperçu client (ex. article à 3 500 DZD)
+                  </p>
+                  <div className="p-2.5 rounded-xl border-2 border-blue-600/70 bg-white">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-slate-900">{headingPreview}</span>
+                      {tier.badge && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            tier.freeShipping || tier.id === 3
+                              ? 'bg-emerald-600 text-white'
+                              : tier.id === 2
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {tier.badge}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 font-mono text-xs font-semibold text-slate-700">
+                      {tier.quantity > 1 || tier.discountPercent > 0
+                        ? `${formatDzd(previewUnitDzd)} / u.`
+                        : formatDzd(previewUnitDzd)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       {/* PLATFORM LOGO UPLOADER CARD */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">

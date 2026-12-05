@@ -789,22 +789,50 @@ export function AdminSaasEcosystemHub({
               />
             </label>
 
-            <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-              <div>
+            <div className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50">
+              <div className="space-y-1.5">
                 <p className="text-xs font-bold text-slate-900">
-                  Offres Packs Dégressifs COD (1x Standard · 2x -10% Populaire · 3x -15% + Livraison Offerte)
+                  Offres Packs &amp; Remises Spéciales Quantité COD (1x Standard · 2x -10% · 3x -15% + Livraison Offerte)
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Module <strong>2FP BoostCOD</strong> : augmente le panier moyen en DZD sur les accessoires et cartes gaming.
+                <p className="text-[11px] text-slate-500">
+                  Module <strong>2FP BoostCOD</strong> : activez/désactivez les remises par quantité et personnalisez les pourcentages (%).
                 </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('settings')}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:underline"
+                >
+                  <span>Modifier les pourcentages (-10%, -15%) et paliers dans Paramètres boutique →</span>
+                </button>
               </div>
               <input
                 type="checkbox"
                 checked={config.quantityBundlesEnabled}
-                onChange={(e) => updateConfig({ quantityBundlesEnabled: e.target.checked })}
-                className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700"
+                onChange={async (e) => {
+                  const nextEnabled = e.target.checked;
+                  updateConfig({ quantityBundlesEnabled: nextEnabled });
+                  try {
+                    const settingsRes = await adminFetch<{ settings: any }>('/api/admin/settings');
+                    const prevBundles = settingsRes?.settings?.themeConfig?.codBundles || {};
+                    await adminFetch('/api/admin/store-theme', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        themeConfig: {
+                          codBundles: {
+                            ...prevBundles,
+                            enabled: nextEnabled,
+                          },
+                        },
+                      }),
+                    });
+                    onRefresh();
+                  } catch {
+                    // ignore background sync error
+                  }
+                }}
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700 cursor-pointer"
               />
-            </label>
+            </div>
 
             <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
               <div>

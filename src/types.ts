@@ -33,6 +33,58 @@ export type HomeSectionId =
   | 'catalog_grid'
   | 'trust_banner';
 
+export interface CodBundleTierConfig {
+  id: 1 | 2 | 3;
+  enabled: boolean;
+  quantity: number;
+  discountPercent: number;
+  title: string;
+  badge: string;
+  freeShipping: boolean;
+}
+
+export interface CodBundlesConfig {
+  enabled: boolean;
+  sectionTitle: string;
+  sectionSubtitle: string;
+  tiers: [CodBundleTierConfig, CodBundleTierConfig, CodBundleTierConfig];
+}
+
+export const DEFAULT_COD_BUNDLES_CONFIG: CodBundlesConfig = {
+  enabled: true,
+  sectionTitle: 'Offres Packs & Remises Quantité (COD)',
+  sectionSubtitle: 'Achetez plus, économisez plus',
+  tiers: [
+    {
+      id: 1,
+      enabled: true,
+      quantity: 1,
+      discountPercent: 0,
+      title: '1 Unité',
+      badge: 'Standard',
+      freeShipping: false,
+    },
+    {
+      id: 2,
+      enabled: true,
+      quantity: 2,
+      discountPercent: 10,
+      title: '2 Unités',
+      badge: 'Populaire',
+      freeShipping: false,
+    },
+    {
+      id: 3,
+      enabled: true,
+      quantity: 3,
+      discountPercent: 15,
+      title: '3 Unités',
+      badge: 'Livraison Offerte',
+      freeShipping: true,
+    },
+  ],
+};
+
 export interface StoreThemeConfig {
   homeTheme: HomeThemePreset;
   accentColor: StoreAccentColor;
@@ -60,6 +112,7 @@ export interface StoreThemeConfig {
   catalogColumns: 3 | 4;
   defaultPageSize: 6 | 8 | 9 | 12;
   trustBannerTitle: string;
+  codBundles: CodBundlesConfig;
 }
 
 export const DEFAULT_STORE_THEME_CONFIG: StoreThemeConfig = {
@@ -108,6 +161,7 @@ export const DEFAULT_STORE_THEME_CONFIG: StoreThemeConfig = {
   catalogColumns: 3,
   defaultPageSize: 6,
   trustBannerTitle: 'Pourquoi commander chez 2Frères Phone Algérie ?',
+  codBundles: DEFAULT_COD_BUNDLES_CONFIG,
 };
 
 export interface StoreSettings {

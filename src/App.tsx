@@ -279,6 +279,7 @@ function StorefrontApp() {
                 onAddToCart={(p, qty, color) => handleAddToCartWithPixel(p, qty, color)}
                 onGoCheckout={() => navigate('/commande')}
                 onTrackOrder={(ref) => navigate(`/suivi?ref=${encodeURIComponent(ref)}`)}
+                onSettingsUpdated={loadStoreData}
               />
             )}
 
